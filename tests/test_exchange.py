@@ -170,6 +170,25 @@ class TestExchange(unittest.TestCase):
         plans,skipped=wm.plan_import(doc,p)
         self.assertEqual(plans,[])
         self.assertTrue(any('category mismatch' in s for s in skipped))
+    def test_sparse_import_skips_blank_lookups_and_preserves_zero(self):
+        project=example()
+        row=project['rows'][0]
+        project['rows']=[row]
+        for field in wm.IMPORT_FIELDS:
+            if field != 'id':
+                row.pop(field, None)
+        row.update(room='', notes=None, shgc=0)
+        element=Element({'WM_SHGC':Param('1')})
+        calls=[]
+        lookup=element.GetParameters
+        def tracked(name):
+            calls.append(name)
+            return lookup(name)
+        element.GetParameters=tracked
+        doc=Document(project['p']['revitSource']['modelId'],{row['revit']['uniqueId']:element})
+        plans,skipped=wm.plan_import(doc,project)
+        self.assertCountEqual(calls,['WM_OpeningID','WM_SHGC'])
+        self.assertEqual(plans[0]['changes'][0]['new'],'0')
     def test_failed_transaction_rolls_back_mock_changes(self):
         e=Element({'WM_Notes':Param('Old'),'Comments':Param('Original',read_only=True)})
         doc=Document('test',{'element':e})

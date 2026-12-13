@@ -254,13 +254,14 @@ def replace_block(old, block):
 
 def plan_import(doc, project):
     source = project['p'].get('revitSource', {})
-    if source.get('modelId') != model_id(doc):
+    current_model = model_id(doc)
+    if source.get('modelId') != current_model:
         raise ValueError('Source model does not match the open model. No Mark-based fallback is used.')
     plans, skipped = [], []
     for row in project['rows']:
         uid = row['revit']['uniqueId']
         element = doc.GetElement(uid)
-        if not element or not isinstance(element, DB.FamilyInstance) or row['revit'].get('modelId') != model_id(doc):
+        if not element or not isinstance(element, DB.FamilyInstance) or row['revit'].get('modelId') != current_model:
             skipped.append(row.get('id', uid) + ': source opening unavailable / wrong model.')
             continue
         expected = DB.BuiltInCategory.OST_Doors if row['kind'] == 'Door' else DB.BuiltInCategory.OST_Windows
@@ -270,7 +271,11 @@ def plan_import(doc, project):
         changes = []
         # Comments is a built-in instance field. Preserve all text outside our block.
         candidates = [('Comments', element.get_Parameter(DB.BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS), None)]
-        candidates.extend([(name, param(element, name), row.get(field)) for field, name in IMPORT_FIELDS.items()])
+        # Skip Revit API lookups for values that cannot produce a change.
+        for field, name in IMPORT_FIELDS.items():
+            value = row.get(field)
+            if value is not None and value != '':
+                candidates.append((name, param(element, name), value))
         for name, p, value in candidates:
             if p is None or p.IsReadOnly or p.StorageType != DB.StorageType.String:
                 continue
